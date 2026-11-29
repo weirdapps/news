@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
+from news import processor
 from news.models import Article
 from news.processor import (
     classify_article,
@@ -702,3 +703,17 @@ def test_collapse_same_headlines_strips_the_outlet_suffix_only_from_google_news_
     b = _make_article(title="Acme", url="https://outlet.example/2", source="B")
 
     assert len(collapse_same_headlines([a, b])) == 2
+
+
+def test_google_news_is_recognised_by_host_only():
+    """The address can appear in another site's path or query, or begin a longer host."""
+
+    def is_gn(url):
+        return processor._is_google_news(_make_article(url=url))
+
+    assert is_gn("https://news.google.com/rss/articles/CBMi-x")
+    assert is_gn("https://NEWS.google.com/rss/articles/CBMi-x")
+    assert not is_gn("https://example.com/?next=https://news.google.com/rss")
+    assert not is_gn("https://example.com/news.google.com/story")
+    assert not is_gn("https://news.google.com.example.com/story")
+    assert not is_gn("https://[broken/news.google.com/")

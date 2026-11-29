@@ -6,6 +6,7 @@ import unicodedata
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
+from urllib.parse import urlsplit
 
 from news.models import Article
 
@@ -83,7 +84,10 @@ def mentions_any(folded_text: str, names: Iterable[str]) -> bool:
 
 
 def _is_google_news(article: Article) -> bool:
-    return "news.google.com/" in (article.url or "")
+    try:
+        return urlsplit(article.url or "").hostname == "news.google.com"
+    except ValueError:  # a malformed address, such as an unclosed "["
+        return False
 
 
 def _headline(article: Article) -> str:
