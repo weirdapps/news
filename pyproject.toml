@@ -38,7 +38,7 @@ dependencies = [
     # Apple Silicon. [default] brings yt-dlp-ejs, the JS challenge solver YouTube
     # now demands for most formats; deno does the solving.
     "mlx-whisper>=0.4.3 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
-    "yt-dlp[default]>=2026.10.26 ; sys_platform == 'darwin'",
+    "yt-dlp[default]>=2026.11.23 ; sys_platform == 'darwin'",
 ]
 
 [project.optional-dependencies]
