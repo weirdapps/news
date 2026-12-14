@@ -318,3 +318,55 @@ def test_on_vertex_the_pre_flight_still_asks_gcloud(host, monkeypatch):
 
     assert _preflight_auth_ok({"timeout": 300}) is True
     assert len(asked) == 1
+
+
+# ---- cheaper calls on a metered key ------------------------------------------------
+
+
+def test_the_api_environment_turns_prompt_caching_off(host):
+    """Every call here is one prompt, asked once. Measured on the tagger, the CLI wrote
+    the whole prompt to the cache and read none of it back, and a cache write is billed
+    above plain input."""
+    assert api_env()["DISABLE_PROMPT_CACHING"] == "1"
+
+
+def test_a_caller_can_keep_prompt_caching(host, monkeypatch):
+    monkeypatch.setenv("DISABLE_PROMPT_CACHING", "0")
+    assert api_env()["DISABLE_PROMPT_CACHING"] == "0"
+
+
+def test_vertex_calls_keep_their_caching(host):
+    _, env = vertex_cli_model_and_env("sonnet")
+    assert "DISABLE_PROMPT_CACHING" not in env
+
+
+@patch("news.tagger.subprocess.run")
+def test_on_api_the_tagger_can_run_its_own_model(mock_run, host, monkeypatch):
+    """The tagger is most of the calls and the smallest job, so it can name a smaller
+    model without moving the summaries that share its tier."""
+    from news import tagger
+
+    monkeypatch.setenv("NEWS_LLM_BACKEND", "api")
+    monkeypatch.setenv("NEWS_API_MODEL_TAGGER", "claude-haiku-5-5")
+    monkeypatch.setattr(tagger, "_llm_shutoff", False)
+    mock_run.return_value = Mock(stdout=_envelope(), returncode=0)
+
+    tagger.extract_tickers_llm("some text")
+
+    cmd = mock_run.call_args[0][0]
+    assert cmd[cmd.index("--model") + 1] == "claude-haiku-5-5"
+    assert vertex_cli_model_and_env("sonnet")[0] == "claude-sonnet-5-5"
+
+
+@patch("news.tagger.subprocess.run")
+def test_the_tagger_model_name_is_ignored_on_vertex(mock_run, host, monkeypatch):
+    from news import tagger
+
+    monkeypatch.setenv("NEWS_API_MODEL_TAGGER", "claude-haiku-5-5")
+    monkeypatch.setattr(tagger, "_llm_shutoff", False)
+    mock_run.return_value = Mock(stdout=_envelope(), returncode=0)
+
+    tagger.extract_tickers_llm("some text")
+
+    cmd = mock_run.call_args[0][0]
+    assert cmd[cmd.index("--model") + 1] == "claude-sonnet-5-5"

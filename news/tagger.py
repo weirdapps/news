@@ -21,6 +21,7 @@ from typing import Any
 
 import yaml
 
+from news import llm_backend
 from news.auth import refresh_auth
 from news.config import vertex_cli_model_and_env
 from news.llm_policy import running_on_linux
@@ -305,7 +306,7 @@ def extract_tickers_llm(
 ) -> list[str]:
     """Call the local `claude` CLI to extract tickers. Returns sorted unique uppercase list.
 
-    Routes via Vertex AI — never the anthropic SDK with a personal API key.
+    Runs on Vertex, or on an API key when NEWS_LLM_BACKEND=api (see news/llm_backend.py).
     Returns [] on any error. On a credential failure, attempts one re-auth on macOS (using the
     module-level one-shot latch) before giving up. On Linux, the wait for the Mac's token push
     would exceed TimeoutStartSec (600 s) and trigger SIGKILL, so re-auth is skipped and the
@@ -345,6 +346,8 @@ def extract_tickers_llm(
 
     prompt = _TAGGER_PROMPT + text[:max_chars]
     resolved_model, run_env = vertex_cli_model_and_env(model)
+    if llm_backend.on_api():
+        resolved_model = llm_backend.tagger_model(resolved_model)
     # --tools "": article text must not be able to drive Read or Bash.
     cmd = [
         "claude",
