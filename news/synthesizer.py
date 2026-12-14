@@ -10,6 +10,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from news import llm_backend
 from news.llm_policy import (
     MAX_ATTEMPTS,
     ROW_CAPS,
@@ -50,6 +51,9 @@ def _fallback_tier() -> tuple[str, str] | None:
     model's own version needs, never the primary's. An id whose region cannot be told
     is not used at all, because guessing a region is how a fallback turns into a 429.
     """
+    if llm_backend.on_api():
+        # The fallback is a Vertex model with its region. The API has neither.
+        return None
     model = os.environ.get("VERTEX_MODEL_FALLBACK", "").strip()
     if not model:
         return None
@@ -362,21 +366,30 @@ def invoke_claude(
         heavy-tier id claude-opus-5-5[1m] is the provisioned model. Region must track
         the model: Opus -> eu, Sonnet -> europe-west1 (central ~/.config/nbg-vertex/env).
         """
+        resolved: tuple[str | None, str | None] = (None, None)
+        name = ""
         if "--model" in bare_args:
             i = bare_args.index("--model") + 1
             if i < len(bare_args):
                 tier = bare_args[i].lower()
                 if "opus" in tier:
-                    return (
+                    name = "opus"
+                    resolved = (
                         os.environ.get("VERTEX_MODEL_HEAVY", "claude-opus-5-5[1m]"),
                         os.environ.get("VERTEX_REGION_HEAVY", "eu"),
                     )
-                if "sonnet" in tier:
-                    return (
+                elif "sonnet" in tier:
+                    name = "sonnet"
+                    resolved = (
                         os.environ.get("VERTEX_MODEL_LIGHT", "claude-sonnet-4-6"),
                         os.environ.get("VERTEX_REGION_LIGHT", "europe-west1"),
                     )
-        return (None, None)
+        if not llm_backend.on_api():
+            return resolved
+        # On the API the tier keeps its model id unless NEWS_API_MODEL_* names another,
+        # and the "region" is only a label for the trace.
+        model = llm_backend.api_model(name, resolved[0]) if resolved[0] else None
+        return (model, llm_backend.API_REGION_LABEL)
 
     # Set once, before the last attempt API_ERROR allows, and kept for the rest of the call.
     tier_override: tuple[str, str] | None = None
@@ -396,9 +409,12 @@ def invoke_claude(
                 args[args.index("--model") + 1] = model
             else:
                 args += ["--model", model]
-        run_env = dict(os.environ)
-        if region:
-            run_env["CLOUD_ML_REGION"] = region
+        if llm_backend.on_api():
+            run_env = llm_backend.api_env()
+        else:
+            run_env = dict(os.environ)
+            if region:
+                run_env["CLOUD_ML_REGION"] = region
         try:
             proc = subprocess.run(
                 [claude_command] + args,

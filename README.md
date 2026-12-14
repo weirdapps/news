@@ -129,6 +129,9 @@ The loader (`news/config.py`) reads `.env` at import time (real environment vari
 | `NEWS_MARKET_RECIPIENT` | market | `user@example.com` | Market email recipient (market is store-only until this is set) |
 | `NEWS_TOPIC_RECIPIENT` | topic | `user@example.com` | Topic email recipient (ignored with `--print`) |
 | `NEWS_CLAUDE_COMMAND` | all | `claude` | Override the `claude` CLI binary (absolute path when not on `$PATH`) |
+| `NEWS_LLM_BACKEND` | all | (unset) | `api` sends every model call to the Anthropic API on an API key; unset or anything else keeps Vertex. On `api` the gcloud pre-flight is skipped and the Vertex variables are kept out of the `claude` child process |
+| `NEWS_API_KEY_FILE` | all, on `api` | `~/.config/anthropic/api-key` | File holding the API key (mode 600). `ANTHROPIC_API_KEY`, when set, wins over the file |
+| `NEWS_API_MODEL_HEAVY`, `NEWS_API_MODEL_LIGHT` | all, on `api` | (unset) | Model id for the heavy and light tier on the API; unset, each tier keeps the id it resolves to on Vertex |
 | `NEWS_MAIL_CMD` | all that mail | `m365-mail` | Mail command (name on `$PATH` or absolute path); `outlook-cli` restores the old direct send, see [Email delivery](#email-delivery) |
 | `NEWS_VENV_PYTHON` | `run_mcp.sh` only | (unset) | Explicit venv python for the MCP launcher |
 

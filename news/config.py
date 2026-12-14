@@ -16,6 +16,8 @@ from pathlib import Path
 
 import yaml
 
+from news import llm_backend
+
 # Project root and config directory paths
 _PROJECT_ROOT = Path(__file__).parent.parent
 _CONFIG_DIR = _PROJECT_ROOT / "config"
@@ -79,16 +81,23 @@ def vertex_cli_model_and_env(tier: str) -> tuple[str, dict[str, str]]:
     something new degrades to today's behaviour rather than crashing.
     """
     keys = _TIER_DEFAULTS.get(tier.lower())
-    env = dict(os.environ)
+    # On the API backend (NEWS_LLM_BACKEND=api) the child gets the key and no Vertex
+    # routing, and the tier keeps its model id unless NEWS_API_MODEL_* names another.
+    api = llm_backend.on_api()
+    env = llm_backend.api_env() if api else dict(os.environ)
     if keys is None:
         return (tier, env)
     model_key, model_default, region_key, region_default = keys
-    env["CLOUD_ML_REGION"] = os.environ.get(region_key, region_default)
+    model = os.environ.get(model_key, model_default)
+    if api:
+        model = llm_backend.api_model(tier, model)
+    else:
+        env["CLOUD_ML_REGION"] = os.environ.get(region_key, region_default)
     if tier.lower() == "sonnet":
         # The light tier runs at medium effort, pinned so a change of Claude
         # Code's default effort cannot move it.
         env["CLAUDE_CODE_EFFORT_LEVEL"] = "medium"
-    return (os.environ.get(model_key, model_default), env)
+    return (model, env)
 
 
 def _profile_config_dir(profile: str = "digest") -> Path:
