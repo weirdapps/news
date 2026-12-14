@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 # Ensure imports work when called from cron
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from news import llm_backend
 from news.auth import PROBE_RETRY_WORST_CASE_SECONDS, check_gcloud_auth
 from news.changelog_digest import enrich_changelog_digests
 from news.config import (
@@ -480,6 +481,18 @@ def _preflight_auth_ok(synthesis_config: dict) -> bool:
     asked from the far side of a fully spent re-probe budget, because if both remedies
     fire they fire in that order and the seconds are only there once.
     """
+    if llm_backend.on_api():
+        # NEWS_LLM_BACKEND=api: the calls use an API key, so gcloud has no say. The
+        # only thing to check before the run is that there is a key to send.
+        if llm_backend.api_key() is None:
+            logging.getLogger(__name__).error(
+                "NEWS_LLM_BACKEND=api but no API key: set ANTHROPIC_API_KEY or put the "
+                "key in the file %s names (default %s)",
+                llm_backend.KEY_FILE_ENV,
+                llm_backend.DEFAULT_KEY_FILE,
+            )
+            return False
+        return True
     max_call_seconds = float(synthesis_config.get("timeout", 300))
     now = time.time()
     probe_retry_seconds = _probe_retry_budget_seconds(max_call_seconds, now=now)
