@@ -20,6 +20,7 @@ from pathlib import Path
 BACKEND_ENV = "NEWS_LLM_BACKEND"
 KEY_FILE_ENV = "NEWS_API_KEY_FILE"
 DEFAULT_KEY_FILE = "~/.config/anthropic/api-key"
+TAGGER_MODEL_ENV = "NEWS_API_MODEL_TAGGER"
 
 # What the trace records as the region of an API call, so one usage file can be split
 # by backend.
@@ -85,6 +86,16 @@ def api_model(tier: str, vertex_model: str, env: Mapping[str, str] | None = None
     return override or vertex_model
 
 
+def tagger_model(resolved: str, env: Mapping[str, str] | None = None) -> str:
+    """The tagger's model on the API: NEWS_API_MODEL_TAGGER, else what its tier gave.
+
+    The tagger is most of the calls and the smallest job, so it can run a smaller
+    model without moving the summaries that share its tier.
+    """
+    env = os.environ if env is None else env
+    return env.get(TAGGER_MODEL_ENV, "").strip() or resolved
+
+
 def api_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
     """A child environment for the API: the base without its routing, plus the key.
 
@@ -103,4 +114,8 @@ def api_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
         env["ANTHROPIC_API_KEY"] = key
     else:
         env.pop("ANTHROPIC_API_KEY", None)
+    # Every call here is one prompt asked once. Measured on the tagger, the CLI wrote
+    # the whole prompt to the cache and read none of it back, and a cache write is
+    # billed above plain input. A caller that wants caching sets the variable itself.
+    env.setdefault("DISABLE_PROMPT_CACHING", "1")
     return env
