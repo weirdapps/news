@@ -1134,6 +1134,29 @@ def test_the_push_goes_only_to_the_fixed_vps_store(tmp_path):
     assert run.call_args.args[0][-1] == VPS_STORE == "vps:~/SourceCode/news/data/transcripts.db"
 
 
+def test_the_push_follows_the_news_master_to_the_mini(tmp_path, monkeypatch):
+    from scripts.youtube_harvest import push_to_vps
+
+    monkeypatch.setenv("NEWS_TRANSCRIPTS_HOST", "mini")
+    with patch(
+        "scripts.youtube_harvest.subprocess.run", return_value=Mock(returncode=0, stderr="")
+    ) as run:
+        assert push_to_vps(tmp_path / "transcripts.db") is True
+
+    assert run.call_args.args[0][-1] == "mini:~/SourceCode/news/data/transcripts.db"
+
+
+@pytest.mark.parametrize("host", ["-e sh", "evil.example.com", "vps:/tmp", ""])
+def test_no_other_host_ever_reaches_rsync(tmp_path, monkeypatch, host):
+    from scripts.youtube_harvest import push_to_vps
+
+    monkeypatch.setenv("NEWS_TRANSCRIPTS_HOST", host)
+    with patch("scripts.youtube_harvest.subprocess.run") as run:
+        assert push_to_vps(tmp_path / "transcripts.db") is False
+
+    run.assert_not_called()
+
+
 def test_a_stream_that_is_live_now_is_upcoming_not_failed():
     """yt-dlp prints duration NA, exits 0 and says nothing on stderr for a stream that
     is live right now (ZBTegd8DUZM, 2026-11-16 20:09 to 11-17 01:15): every hourly run
