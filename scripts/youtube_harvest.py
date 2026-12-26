@@ -56,6 +56,15 @@ logger = logging.getLogger(__name__)
 # fixed, so no argument reaches rsync except a fenced local path.
 DATA_DIR = Path(os.environ.get("NEWS_DATA_DIR") or Path(__file__).resolve().parent.parent / "data")
 VPS_STORE = "vps:~/SourceCode/news/data/transcripts.db"
+# The store follows the news master. NEWS_TRANSCRIPTS_HOST may name only one of these ssh
+# aliases, so the push target stays one of two fixed strings whatever the environment says.
+STORE_HOSTS = ("vps", "mini")
+
+
+def store_target() -> str | None:
+    host = os.environ.get("NEWS_TRANSCRIPTS_HOST", "vps")
+    return f"{host}:~/SourceCode/news/data/transcripts.db" if host in STORE_HOSTS else None
+
 
 _YT_FEED_HOST = "youtube.com/feeds/videos.xml"
 _FEED_TIMEOUT = 30
@@ -636,10 +645,14 @@ def record_block(db_path: Path, blocked: bool, now: datetime | None = None) -> N
 
 
 def push_to_vps(db_path: Path) -> bool:
-    """rsync the store to its one place on the VPS. Returns True on success."""
+    """rsync the store to its one place on the news master. Returns True on success."""
+    target = store_target()
+    if target is None:
+        logger.error(f"NEWS_TRANSCRIPTS_HOST must be one of {STORE_HOSTS}: nothing pushed")
+        return False
     try:
         result = subprocess.run(
-            ["rsync", "-az", "--timeout=30", str(db_path), VPS_STORE],
+            ["rsync", "-az", "--timeout=30", str(db_path), target],
             capture_output=True,
             text=True,
             timeout=180,
