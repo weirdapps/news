@@ -27,6 +27,9 @@ from news.processor import fold, html_to_text
 logger = logging.getLogger(__name__)
 
 _REQUEST_TIMEOUT = 30
+_RETRY_STATUSES = frozenset({429, 502, 503, 504})
+_RETRY_BACKOFF = (3.0, 8.0)
+_RETRY_WAIT_CAP = 15.0
 _MAX_CONCURRENT = 10
 
 # API source walk: page size per section listing, and sections that carry
@@ -465,15 +468,35 @@ def parse_json_items(text: str, source_config: dict[str, Any]) -> list[Article]:
     return articles
 
 
+def _retry_wait(response: httpx.Response, attempt: int) -> float:
+    """Seconds to wait before asking again: the host's Retry-After, capped, else a backoff."""
+    try:
+        asked = float(response.headers.get("Retry-After", ""))
+    except ValueError:
+        asked = 0.0
+    wait = asked if asked > 0 else _RETRY_BACKOFF[attempt]
+    return min(wait, _RETRY_WAIT_CAP)
+
+
 async def _request_page(
     source: dict[str, Any], client: httpx.AsyncClient, url: str
 ) -> httpx.Response:
-    if str(source.get("method", "GET")).upper() == "POST":
-        response = await client.post(
-            url, json=source.get("body"), timeout=_REQUEST_TIMEOUT, follow_redirects=True
-        )
-    else:
-        response = await client.get(url, timeout=_REQUEST_TIMEOUT, follow_redirects=True)
+    """One page, asked again after a throttle (429) or a passing server error (502-504).
+
+    Google News throttles a burst of site: searches and YouTube's feed endpoint
+    answers 503 for seconds at a time; either used to fail the source for the whole
+    run. Any other status fails at once.
+    """
+    for attempt in range(len(_RETRY_BACKOFF) + 1):
+        if str(source.get("method", "GET")).upper() == "POST":
+            response = await client.post(
+                url, json=source.get("body"), timeout=_REQUEST_TIMEOUT, follow_redirects=True
+            )
+        else:
+            response = await client.get(url, timeout=_REQUEST_TIMEOUT, follow_redirects=True)
+        if response.status_code not in _RETRY_STATUSES or attempt == len(_RETRY_BACKOFF):
+            break
+        await asyncio.sleep(_retry_wait(response, attempt))
     response.raise_for_status()
     return response
 
