@@ -67,6 +67,7 @@ from news.storage import (
     init_db,
     insert_article,
     insert_digest,
+    record_fetch_outcomes,
     update_digest_sent,
     urls_already_upgraded,
     urls_awaiting_changelog_upgrade,
@@ -696,6 +697,16 @@ def _configured_source_names(sources: dict) -> list[str]:
     return [src["name"] for key in _SOURCE_KEYS for src in sources.get(key, []) if src.get("name")]
 
 
+def _record_fetch(conn, sources: dict, raw_articles: list, fetch_errors: list[str]) -> None:
+    """Record each source's fetch outcome for the health note. Never raises."""
+    try:
+        record_fetch_outcomes(conn, sources, raw_articles, fetch_errors)
+    except Exception as e:
+        logging.getLogger(__name__).warning(
+            f"Recording fetch outcomes failed: {type(e).__name__}: {e}"
+        )
+
+
 def _source_health_note(conn, sources: dict, pipeline: str | None) -> str:
     """One-line footer note naming sources that have gone quiet for real.
 
@@ -1026,6 +1037,7 @@ async def run_digest_pipeline(run_type: str = "scheduled") -> bool:
     # FETCH: Get articles from RSS feeds (+ any feed-less HTML sources)
     logger.info(f"Fetching {len(sources['rss_feeds'])} RSS feeds")
     raw_articles, fetch_errors = await fetch_all_sources(sources)
+    _record_fetch(conn, sources, raw_articles, fetch_errors)
     logger.info(f"Fetched {len(raw_articles)} articles")
     _log_fetch_errors(fetch_errors)
 
@@ -1205,6 +1217,7 @@ async def run_monitor_pipeline(run_type: str = "scheduled") -> bool:
     rss_feeds = sources.get("rss_feeds", [])
     logger.info(f"Fetching {len(rss_feeds)} monitor RSS feeds")
     raw_articles, fetch_errors = await fetch_all_sources(sources)
+    _record_fetch(conn, sources, raw_articles, fetch_errors)
     logger.info(f"Fetched {len(raw_articles)} articles")
     _log_fetch_errors(fetch_errors)
 
@@ -1519,6 +1532,7 @@ async def run_stack_pipeline(run_type: str = "scheduled") -> bool:
     rss_feeds = sources.get("rss_feeds", [])
     logger.info(f"Fetching {len(rss_feeds)} stack RSS feeds")
     raw_articles, fetch_errors = await fetch_all_sources(sources)
+    _record_fetch(conn, sources, raw_articles, fetch_errors)
     logger.info(f"Fetched {len(raw_articles)} articles")
     _log_fetch_errors(fetch_errors)
 
@@ -1723,6 +1737,7 @@ async def run_market_pipeline(run_type: str = "scheduled") -> bool:
     rss_feeds = sources.get("rss_feeds", [])
     logger.info(f"Fetching {len(rss_feeds)} market RSS feeds")
     raw_articles, fetch_errors = await fetch_all_sources(sources)
+    _record_fetch(conn, sources, raw_articles, fetch_errors)
     logger.info(f"Fetched {len(raw_articles)} articles")
     _log_fetch_errors(fetch_errors)
 

@@ -70,6 +70,7 @@ def _migrate_db(conn: sqlite3.Connection) -> None:
         "ALTER TABLE digests ADD COLUMN pipeline TEXT DEFAULT 'digest'",
         "CREATE TABLE IF NOT EXISTS article_tickers (article_url TEXT NOT NULL, ticker TEXT NOT NULL, PRIMARY KEY (article_url, ticker), FOREIGN KEY (article_url) REFERENCES articles(url) ON DELETE CASCADE)",
         "CREATE INDEX IF NOT EXISTS idx_article_tickers_ticker ON article_tickers(ticker)",
+        "ALTER TABLE sources ADD COLUMN last_yield_at TEXT",
     ]
     for stmt in stmts:
         try:
@@ -383,6 +384,64 @@ def backfill_changelog_digests(conn: sqlite3.Connection, articles: list[Article]
     if updated:
         conn.commit()
     return updated
+
+
+_SOURCE_KEYS = ("rss_feeds", "html_sources", "api_sources", "changelog_sources")
+
+
+def record_fetch_outcomes(
+    conn: sqlite3.Connection,
+    sources: dict,
+    raw_articles: list[Article],
+    errors: list[str],
+    now: datetime | None = None,
+) -> None:
+    """Record, per configured source, that it was fetched and whether it answered with items.
+
+    Called with the fetch's raw output, before any filter drops an item, so a feed that keeps
+    only items naming a brand still shows it is alive on a day none of them do. One row per
+    url, shared by every profile that fetches it. ``last_yield_at`` moves only on a run that
+    returned at least one item; an error counts as a fetch and as an error.
+    """
+    # UTC always: health compares these strings with articles.fetched_at, which is UTC.
+    stamp = _dt_to_str((now or datetime.now(UTC)).astimezone(UTC))
+    produced = {article.source for article in raw_articles}
+    rows = []
+    for key in _SOURCE_KEYS:
+        for src in sources.get(key, []) or []:
+            name, url = src.get("name"), src.get("url")
+            if not name or not url:
+                continue
+            # Errors read "<name>: <ExcType>: <msg>"; names may hold colons, so match the prefix.
+            errored = any(e.startswith(f"{name}:") for e in errors)
+            rows.append(
+                (
+                    name,
+                    url,
+                    src.get("category"),
+                    src.get("tier"),
+                    src.get("language"),
+                    stamp,
+                    int(errored),
+                    stamp if name in produced else None,
+                )
+            )
+    conn.executemany(
+        """
+        INSERT INTO sources
+            (name, url, category, tier, language, last_fetched, fetch_count, error_count,
+             last_yield_at)
+        VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
+        ON CONFLICT(url) DO UPDATE SET
+            name = excluded.name,
+            last_fetched = excluded.last_fetched,
+            fetch_count = fetch_count + 1,
+            error_count = error_count + excluded.error_count,
+            last_yield_at = COALESCE(excluded.last_yield_at, last_yield_at)
+        """,
+        rows,
+    )
+    conn.commit()
 
 
 def insert_article(conn: sqlite3.Connection, article: Article) -> bool:

@@ -26,6 +26,9 @@ def stale_sources(
 ) -> list[tuple[str, int | None]]:
     """Return configured sources that have produced nothing recently.
 
+    A source is alive when it stored an article, or when its fetch last answered with items
+    (``sources.last_yield_at``), whichever is later.
+
     Args:
         conn: open database connection
         configured: every source name the profile has configured
@@ -51,6 +54,19 @@ def stale_sources(
         [*([] if pipeline is None else [pipeline]), *configured],
     ).fetchall()
     last_seen = {row["source"]: row["last_seen"] for row in rows}
+
+    # A feed that keeps only matching items (a brand monitor's wire feeds) can answer every run
+    # and store nothing for weeks. Its last answer with items, recorded per url whatever the
+    # profile, is a sign of life too. Timestamps share one format, so the later string wins.
+    answered = conn.execute(
+        f"SELECT name, MAX(last_yield_at) AS last_yield FROM sources "
+        f"WHERE last_yield_at IS NOT NULL AND name IN ({placeholders}) GROUP BY name",
+        configured,
+    ).fetchall()
+    for row in answered:
+        name, when = row[0], row[1]
+        if not last_seen.get(name) or when > last_seen[name]:
+            last_seen[name] = when
 
     now = datetime.now(UTC)
     stale: list[tuple[str, int | None]] = []
